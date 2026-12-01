@@ -538,6 +538,17 @@
     0%, 100% { opacity: 1; }
     50%      { opacity: 0.45; }
   }
+  .gate-form { margin-top: 1.25rem; display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap; }
+  .gate-input {
+    background: var(--cream); border: 1px solid var(--stone); color: var(--black);
+    padding: 0.6rem 1rem; font-family: 'DM Sans', sans-serif; font-size: 0.9rem; outline: none; min-width: 220px;
+  }
+  .gate-input:focus { border-color: var(--periwinkle); }
+  .gate-btn {
+    padding: 0.6rem 1.4rem; background: var(--black); color: var(--white); border: 2px solid var(--black);
+    font-family: 'League Gothic', sans-serif; font-size: 1.1rem; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer;
+  }
+  .gate-btn:hover { background: var(--periwinkle); border-color: var(--periwinkle); }
 </style>
 </head>
 <body>
@@ -611,13 +622,46 @@
 // ╔═══════════════════════════════════════════════════════════════════════════╗
 // ║  CONFIGURATION — data is fetched from the private DWB Google Sheet       ║
 // ╚═══════════════════════════════════════════════════════════════════════════╝
-const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbx6ldO1bAY5PMwRrJAcSV6-YT4MdeGtALhvJ8AA4yX2TLCInvqPWc97HGuxJNJt9YgGCA/exec?tab=leverage';
+const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbx6ldO1bAY5PMwRrJAcSV6-YT4MdeGtALhvJ8AA4yX2TLCInvqPWc97HGuxJNJt9YgGCA/exec';
+const TAB = 'leverage';
 
 // ── DATA ─────────────────────────────────────────────────────────────────────
 let CARDS = [];
 
 // ── LOAD DATA FROM GOOGLE SHEETS ─────────────────────────────────────────────
-async function loadData() {
+let unlocked = false;
+const KEY_STORE = 'dwb_key_' + TAB;
+
+function keyFromUrl() {
+  const m = (location.hash + '&' + location.search).match(/[#?&]k=([^&]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function savedKey() { try { return sessionStorage.getItem(KEY_STORE) || ''; } catch (e) { return ''; } }
+function saveKey(k) { try { sessionStorage.setItem(KEY_STORE, k); } catch (e) {} }
+function clearKey() { try { sessionStorage.removeItem(KEY_STORE); } catch (e) {} }
+
+function showGate(message) {
+  unlocked = false;
+  document.getElementById('dirCount').innerHTML = '';
+  document.getElementById('tableWrap').innerHTML = `<div class="empty-state">
+    <div class="empty-title">Passcode Required</div>
+    <p class="empty-sub">${message || 'Enter the passcode you received with this directory.'}</p>
+    <form class="gate-form" onsubmit="submitGate(event)">
+      <input type="password" id="gateInput" class="gate-input" placeholder="Passcode" autocomplete="off" aria-label="Passcode">
+      <button type="submit" class="gate-btn">Open Directory</button>
+    </form>
+  </div>`;
+  const input = document.getElementById('gateInput');
+  if (input) input.focus();
+}
+
+function submitGate(ev) {
+  ev.preventDefault();
+  const k = document.getElementById('gateInput').value.trim();
+  if (k) loadData(k);
+}
+
+async function loadData(key) {
   const wrap = document.getElementById('tableWrap');
   wrap.innerHTML = `<div class="loading-state">
     <div class="loading-title">Loading Directory…</div>
@@ -625,10 +669,15 @@ async function loadData() {
   </div>`;
 
   try {
-    const resp = await fetch(SHEET_API_URL);
+    const resp = await fetch(SHEET_API_URL + '?tab=' + TAB + '&key=' + encodeURIComponent(key));
     const data = await resp.json();
 
-    // Expected sheet columns: Name | Tags | Ask | Offer | Email | Phone
+    if (!Array.isArray(data)) {
+      clearKey();
+      showGate("That passcode didn't work. Please try again.");
+      return;
+    }
+
     CARDS = data.map(row => ({
       name:  row.name  || '',
       tags:  (row.tags || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean),
@@ -638,6 +687,8 @@ async function loadData() {
       phone: row.phone || '',
     }));
 
+    unlocked = true;
+    saveKey(key);
     render();
   } catch (err) {
     wrap.innerHTML = `<div class="empty-state">
@@ -714,6 +765,7 @@ function getVisible() {
 
 // ── RENDER ────────────────────────────────────────────────────────────────────
 function render() {
+  if (!unlocked) return;
   const visible  = getVisible();
   const wrap     = document.getElementById('tableWrap');
   const countEl  = document.getElementById('dirCount');
@@ -792,7 +844,10 @@ function revealContact(btn) {
 }
 
 // Initial load
-loadData();
+(function init() {
+  const k = keyFromUrl() || savedKey();
+  if (k) loadData(k); else showGate();
+})();
 </script>
 </body>
 </html>
